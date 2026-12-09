@@ -25,7 +25,7 @@ st.set_page_config(
     page_title="Doc Lens | AI Document Suite",
     page_icon="🔍",
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="collapsed",
 )
 
 PERSONAS = [
@@ -153,9 +153,9 @@ st.markdown(
             #F5F6FA;
     }
 
-    section[data-testid="stSidebar"] {
-        background: #FFFFFF;
-        border-right: 1px solid #E6E8F0;
+    section[data-testid="stSidebar"],
+    [data-testid="stSidebarCollapsedControl"] {
+        display: none !important;
     }
 
     /* Top Brand Bar */
@@ -330,14 +330,14 @@ def _get_api_key() -> str | None:
 
     api_key = secret_key or os.getenv("GEMINI_API_KEY")
     if not api_key:
-        api_key = st.sidebar.text_input("Enter Gemini API Key", type="password")
+        api_key = st.text_input("Enter Gemini API Key", type="password")
     return api_key or None
 
 
 api_key = _get_api_key()
 if not api_key:
     st.warning(
-        "Add `GEMINI_API_KEY` in `.streamlit/secrets.toml`, environment variables, or the sidebar to start."
+        "Add `GEMINI_API_KEY` in `.streamlit/secrets.toml`, environment variables, or the input above to start."
     )
     st.stop()
 
@@ -415,69 +415,77 @@ def _run_question(question: str, persona: str, source_filter: str) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Sidebar: Upload & AI Controls
+# Top Navbar + Headline + Top Control Bar (No Sidebar)
 # ---------------------------------------------------------------------------
-with st.sidebar:
-    st.markdown("### 📂 Upload Documents")
-    st.caption("Files index automatically on upload.")
+st.markdown(
+    """
+    <div class="dl-headline" style="margin-top:0.25rem;">
+        <h1>Every AI tool you need to understand your documents in one place</h1>
+        <p>Upload your files below, choose an AI lens, and click any tool card to ask questions, generate briefs, extract CSVs, or audit.</p>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
 
+ctrl_upload, ctrl_persona, ctrl_scope, ctrl_reset = st.columns([2.2, 1.1, 1.1, 0.8], gap="medium")
+
+with ctrl_upload:
     uploaded_files = st.file_uploader(
-        "PDF, DOCX, or Scanned Images",
+        "📂 Upload PDF, DOCX, or Scanned Images (auto-indexed)",
         type=["pdf", "docx", "png", "jpg", "jpeg"],
         accept_multiple_files=True,
     )
 
-    if uploaded_files:
-        new_files = []
-        for f in uploaded_files:
-            f_hash = compute_file_hash(f.getvalue())
-            if f_hash in st.session_state.hashes:
-                if st.session_state.hashes[f_hash] != f.name:
-                    st.warning(
-                        f"Duplicate skipped: **{f.name}** matches `{st.session_state.hashes[f_hash]}`"
-                    )
-                continue
-            new_files.append((f, f_hash))
+if uploaded_files:
+    new_files = []
+    for f in uploaded_files:
+        f_hash = compute_file_hash(f.getvalue())
+        if f_hash in st.session_state.hashes:
+            if st.session_state.hashes[f_hash] != f.name:
+                st.warning(
+                    f"Duplicate skipped: **{f.name}** matches `{st.session_state.hashes[f_hash]}`"
+                )
+            continue
+        new_files.append((f, f_hash))
 
-        if new_files:
-            with st.spinner("Indexing document(s)..."):
-                processed_count = 0
-                for f, f_hash in new_files:
-                    try:
-                        pages = extract_text_from_file(f, client)
-                        full_text = "\n".join([p["text"] for p in pages])
+    if new_files:
+        with st.spinner("Indexing document(s)..."):
+            processed_count = 0
+            for f, f_hash in new_files:
+                try:
+                    pages = extract_text_from_file(f, client)
+                    full_text = "\n".join([p["text"] for p in pages])
 
-                        st.session_state.hashes[f_hash] = f.name
-                        st.session_state.pages_by_file[f.name] = pages
-                        st.session_state.raw_texts[f.name] = full_text
-                        st.session_state.vector_engine.chunk_pages(pages)
-                        processed_count += 1
-                    except Exception as exc:  # noqa: BLE001
-                        st.error(f"Failed to process **{f.name}**: {exc}")
+                    st.session_state.hashes[f_hash] = f.name
+                    st.session_state.pages_by_file[f.name] = pages
+                    st.session_state.raw_texts[f.name] = full_text
+                    st.session_state.vector_engine.chunk_pages(pages)
+                    processed_count += 1
+                except Exception as exc:  # noqa: BLE001
+                    st.error(f"Failed to process **{f.name}**: {exc}")
 
-                if processed_count > 0:
-                    try:
-                        st.session_state.vector_engine.build_index()
-                        st.success(f"Ready! Indexed {processed_count} document(s).")
-                    except Exception as exc:  # noqa: BLE001
-                        st.error(f"Indexing failed: {exc}")
+            if processed_count > 0:
+                try:
+                    st.session_state.vector_engine.build_index()
+                    st.success(f"Ready! Indexed {processed_count} document(s).")
+                except Exception as exc:  # noqa: BLE001
+                    st.error(f"Indexing failed: {exc}")
 
-    st.divider()
-    st.markdown("#### 🧠 AI Lens & Scope")
-    active_persona = st.selectbox("AI Persona", PERSONAS, index=0)
+with ctrl_persona:
+    active_persona = st.selectbox("🧠 AI Persona", PERSONAS, index=0)
+
+with ctrl_scope:
     scope_options = ["All Documents"] + list(st.session_state.raw_texts.keys())
-    active_scope = st.selectbox("Search Scope", scope_options, index=0)
+    active_scope = st.selectbox("🔎 Search Scope", scope_options, index=0)
 
-    st.divider()
+with ctrl_reset:
+    st.markdown("<div style='height:1.75rem;'></div>", unsafe_allow_html=True)
     if st.button("Reset Workspace", use_container_width=True):
         st.session_state.vector_engine = VectorEngine(client)
         for k, v in defaults.items():
             st.session_state[k] = [] if isinstance(v, list) else ({} if isinstance(v, dict) else v)
         st.rerun()
 
-# ---------------------------------------------------------------------------
-# Top Navbar + Headline
-# ---------------------------------------------------------------------------
 st.markdown(
     f"""
     <div class="dl-topbar">
@@ -488,10 +496,6 @@ st.markdown(
             <span class="dl-top-pill">🧠 {html.escape(active_persona)}</span>
             <span class="dl-top-cta">Hybrid RAG Ready</span>
         </div>
-    </div>
-    <div class="dl-headline">
-        <h1>Every AI tool you need to understand your documents in one place</h1>
-        <p>Ask citation-grounded questions, generate executive briefs, extract CSV tables, detect contradictions, and redact PII — all in a single click.</p>
     </div>
     """,
     unsafe_allow_html=True,

@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # Doc Lens — Multimodal Document Intelligence Engine
 
 Doc Lens is a multimodal document intelligence app built with **Streamlit**, **Google Gemini**, **Pydantic**, and **FAISS + BM25 Hybrid Search**. Upload PDFs, DOCX files, or scanned images to immediately ask citation-grounded questions, inspect structured JSON extractions, and detect cross-document contradictions.
@@ -83,3 +84,7 @@ doc-lens/
    GEMINI_API_KEY = "your_actual_api_key_here"
    ```
 4. Click **Deploy**.
+=======
+# doc-lens
+a intelligent document sensing engine
+>>>>>>> e5e2e6f5e0d0bcafa126a2bfedc815f7aa78062d

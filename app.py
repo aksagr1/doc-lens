@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pandas as pd
 import streamlit as st
+import streamlit.components.v1 as components
 from google import genai
 from streamlit.errors import StreamlitSecretNotFoundError
 
@@ -265,6 +266,28 @@ st.markdown(
         line-height: 1.45;
     }
 
+    /* Make the entire tile clickable by overlaying its sibling Streamlit button */
+    div[data-testid="stElementContainer"]:has(.dl-tool-card) + div[data-testid="stElementContainer"] {
+        margin-top: -176px !important;
+        margin-bottom: 12px !important;
+        position: relative;
+        z-index: 10;
+    }
+    div[data-testid="stElementContainer"]:has(.dl-tool-card) + div[data-testid="stElementContainer"] button {
+        height: 168px !important;
+        width: 100% !important;
+        opacity: 0 !important;
+        cursor: pointer !important;
+        border-radius: 12px !important;
+        margin: 0 !important;
+        padding: 0 !important;
+    }
+    div[data-testid="stElementContainer"]:has(+ div[data-testid="stElementContainer"] button:hover) .dl-tool-card {
+        border-color: #2B2D33;
+        box-shadow: 0 8px 22px rgba(17, 24, 39, 0.08);
+        transform: translateY(-2px);
+    }
+
     /* Workspace Panel */
     .dl-panel {
         background: #FFFFFF;
@@ -357,6 +380,7 @@ defaults: dict[str, object] = {
     "custom_table": None,
     "active_category": "All",
     "active_tool": "qa",
+    "scroll_to_workspace": False,
 }
 for k, v in defaults.items():
     if k not in st.session_state:
@@ -539,17 +563,30 @@ for row_start in range(0, len(visible_tools), 5):
                 unsafe_allow_html=True,
             )
             if st.button(
-                "Active ✓" if st.session_state.active_tool == tool["id"] else f"Open {tool['title']}",
+                tool["title"],
                 key=f"open_{tool['id']}",
-                type="primary" if st.session_state.active_tool == tool["id"] else "secondary",
                 use_container_width=True,
             ):
                 st.session_state.active_tool = tool["id"]
+                st.session_state.scroll_to_workspace = True
                 st.rerun()
 
 # ---------------------------------------------------------------------------
 # Active Tool Workspace
 # ---------------------------------------------------------------------------
+st.markdown('<div id="dl-workspace"></div>', unsafe_allow_html=True)
+if st.session_state.scroll_to_workspace:
+    st.session_state.scroll_to_workspace = False
+    components.html(
+        """
+        <script>
+        const el = window.parent.document.getElementById('dl-workspace');
+        if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+        </script>
+        """,
+        height=0,
+    )
+
 st.markdown("---")
 active_tool = st.session_state.active_tool
 tool_meta = next((t for t in TOOLS if t["id"] == active_tool), TOOLS[0])
@@ -634,9 +671,9 @@ elif active_tool in ("brief", "faq", "checklist"):
     }
     mode = mode_map[active_tool]
     if not st.session_state.raw_texts:
-        st.info(f"Upload documents in the sidebar to generate your {mode}.")
+        st.info(f"Upload documents above to automatically generate your {mode}.")
     else:
-        if st.button(f"Generate {mode}", type="primary"):
+        if st.session_state.studio_mode != mode or not st.session_state.studio_output:
             with st.spinner(f"Generating {mode}..."):
                 try:
                     st.session_state.studio_output = generate_studio_artifact(
@@ -648,12 +685,16 @@ elif active_tool in ("brief", "faq", "checklist"):
 
         if st.session_state.studio_output and st.session_state.studio_mode == mode:
             st.markdown(st.session_state.studio_output)
-            st.download_button(
+            c_dl, c_re = st.columns([1, 1])
+            c_dl.download_button(
                 label=f"Download {mode} (.md)",
                 data=st.session_state.studio_output,
                 file_name=f"doc_lens_{active_tool}.md",
                 mime="text/markdown",
             )
+            if c_re.button(f"Regenerate {mode}", key=f"regen_{active_tool}"):
+                st.session_state.studio_output = ""
+                st.rerun()
 
 # 3. Document Gallery
 elif active_tool == "gallery":
@@ -705,13 +746,13 @@ elif active_tool == "gallery":
 # 4. Custom CSV Extractor
 elif active_tool == "csv":
     if not st.session_state.raw_texts:
-        st.info("Upload documents to extract custom fields into a CSV table.")
+        st.info("Upload documents above to extract custom fields into a CSV table.")
     else:
         fields_input = st.text_input(
             "Comma-separated fields to extract across all documents:",
             value="Candidate or Vendor, Email, Total or Salary, Key Skills or Terms, Date",
         )
-        if st.button("Extract Custom Table", type="primary"):
+        if st.session_state.custom_table is None or st.button("Re-Extract Table", type="primary"):
             with st.spinner("Extracting custom fields..."):
                 try:
                     rows = extract_custom_fields(
@@ -733,9 +774,9 @@ elif active_tool == "csv":
 # 5. Contradiction Audit
 elif active_tool == "audit":
     if not st.session_state.raw_texts:
-        st.info("Upload documents before running the cross-document audit.")
+        st.info("Upload documents above before running the cross-document audit.")
     else:
-        if st.button("Run Cross-Document Contradiction Audit", type="primary"):
+        if st.session_state.audit_report is None or st.button("Re-Run Contradiction Audit", type="primary"):
             _ensure_metadata_analyzed()
             if st.session_state.metadata:
                 with st.spinner("Analyzing cross-document consistency..."):
